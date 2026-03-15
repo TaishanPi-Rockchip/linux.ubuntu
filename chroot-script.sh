@@ -267,6 +267,9 @@ systemctl enable wifibt-init.service || true
 echo -e "\033[36m Install Rockchip toolkit \033[0m"
 ${APT_INSTALL} /packages/rktoolkit/*.deb
 
+echo -e "\033[36m Install Firefox \033[0m"
+dpkg -i /packages/firefox/*.deb || apt-get install -fy
+
 if [ "$BUILD_VERSION" == "debug" ]; then
 	echo -e "\033[36m Install glmark2 - GPU benchmark \033[0m"
 	${APT_INSTALL} /packages/glmark2/*.deb

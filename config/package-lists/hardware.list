@@ -14,6 +14,12 @@ gstreamer1.0-plugins-base-apps
 cheese
 v4l-utils
 
+# Audio recording
+gnome-sound-recorder
+
+# Media player
+vlc
+
 # DRM libraries
 libdrm2
 libdrm-dev
