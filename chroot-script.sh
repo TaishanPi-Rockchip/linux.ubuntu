@@ -1,0 +1,420 @@
+#!/bin/bash
+set -e
+
+BUILD_ID="$1"
+BUILD_VERSION="$2"
+
+if [ "$BUILD_ID" -ne 0 ] 2>/dev/null; then
+	find / -user "$BUILD_ID" -exec chown -h 0:0 {} \; 2>/dev/null || true
+fi
+
+# Fix ownership of existing home directories (only if user exists)
+if [ -d /home ]; then
+	for u in $(ls /home/ 2>/dev/null); do
+		if id "$u" >/dev/null 2>&1; then
+			chown -h -R $u:$u /home/$u 2>/dev/null || true
+		fi
+	done
+fi
+
+echo "nameserver 8.8.8.8" >> /etc/resolv.conf
+echo "nameserver 127.0.0.53" >> /etc/resolv.conf
+echo "nameserver 114.114.114.114" >> /etc/resolv.conf
+
+rm -f /var/lib/dpkg/statoverride
+export DEBIAN_FRONTEND=noninteractive
+export DEBIAN_PRIORITY=critical
+export DEBCONF_NONINTERACTIVE_SEEN=true
+export PYTHONDONTWRITEBYTECODE=1
+export PIP_NO_CACHE_DIR=1
+
+cat > /etc/apt/apt.conf.d/99-no-conffile-prompt << 'DPKG'
+Dpkg::Options {
+   "--force-confdef";
+   "--force-confold";
+}
+DPKG
+
+echo -e "\033[36m Disable apport during build to avoid qemu errors \033[0m"
+systemctl stop apport.service 2>/dev/null || true
+systemctl disable apport.service 2>/dev/null || true
+mkdir -p /etc/default
+echo "enabled=0" > /etc/default/apport
+
+echo -e "\033[36m Ensure apt cache directories exist \033[0m"
+mkdir -p /var/cache/apt/archives/partial
+mkdir -p /var/lib/apt/lists/partial
+
+if [ -f /tmp/ubuntu_mirror.conf ]; then
+	UBUNTU_MIRROR=$(cat /tmp/ubuntu_mirror.conf)
+	rm -f /tmp/ubuntu_mirror.conf
+	
+	if [ -n "$UBUNTU_MIRROR" ]; then
+		echo -e "\033[36m Configuring APT sources with mirror: $UBUNTU_MIRROR \033[0m"
+		
+		case "$UBUNTU_MIRROR" in
+			http://*|https://*)
+				MIRROR_URL="$UBUNTU_MIRROR"
+				;;
+			*)
+				MIRROR_URL="http://${UBUNTU_MIRROR}"
+				;;
+		esac
+		
+		if ! echo "$MIRROR_URL" | grep -q "/ubuntu-ports\|/ubuntu"; then
+			ARCH=$(dpkg --print-architecture)
+			if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "armhf" ]; then
+				if echo "$MIRROR_URL" | grep -q "archive.ubuntu.com"; then
+					MIRROR_URL=$(echo "$MIRROR_URL" | sed 's|archive.ubuntu.com|ports.ubuntu.com|')
+				fi
+				MIRROR_URL="${MIRROR_URL}/ubuntu-ports"
+			else
+				MIRROR_URL="${MIRROR_URL}/ubuntu"
+			fi
+		fi
+		
+	RELEASE=$(lsb_release -cs 2>/dev/null || echo "noble")
+	
+	mkdir -p /etc/apt/sources.list.d
+	
+	cat > /etc/apt/sources.list.d/ubuntu.sources <<EOF
+Types: deb
+URIs: $MIRROR_URL
+Suites: $RELEASE $RELEASE-updates $RELEASE-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+EOF
+	
+	if [ -f /etc/apt/sources.list ]; then
+		mv /etc/apt/sources.list /etc/apt/sources.list.bak
+	fi
+	
+	cat > /etc/apt/sources.list <<EOF
+# Legacy format (backup only, .sources file is used)
+# deb $MIRROR_URL $RELEASE main restricted universe multiverse
+# deb $MIRROR_URL $RELEASE-updates main restricted universe multiverse
+# deb $MIRROR_URL $RELEASE-security main restricted universe multiverse
+EOF
+	
+	echo -e "\033[32m APT sources configured: \033[0m"
+	echo -e "\033[32m   - Format: DEB822 (.sources) \033[0m"
+	echo -e "\033[32m   - Mirror: $MIRROR_URL \033[0m"
+	else
+		echo -e "\033[33m No mirror specified, using default sources.list \033[0m"
+	fi
+else
+	echo -e "\033[33m No mirror configuration found, using default sources.list \033[0m"
+fi
+
+export APT_INSTALL="apt-get install -fy --allow-downgrades"
+
+apt-get update
+
+echo -e "\033[36m Installing essential system packages from config \033[0m"
+if [ -f "/config/package-lists/essential.list" ]; then
+	ESSENTIAL_PACKAGES=$(sed 's/#.*//;/^[[:space:]]*$/d' /config/package-lists/essential.list | tr '\n' ' ')
+	if [ -n "$ESSENTIAL_PACKAGES" ]; then
+		echo "Essential packages: $ESSENTIAL_PACKAGES"
+		${APT_INSTALL} $ESSENTIAL_PACKAGES < /dev/null
+	fi
+else
+	echo -e "\033[33m Warning: essential.list not found, installing minimal packages \033[0m"
+	${APT_INSTALL} python3 python3-minimal \
+		ca-certificates apt-transport-https \
+		systemd systemd-sysv dbus \
+		adduser passwd sudo \
+		lsb-release libcap2-bin \
+		< /dev/null
+fi
+
+echo -e "\033[36m Verifying python3 installation \033[0m"
+python3 --version || {
+    echo -e "\033[31m ERROR: Python3 installation failed! \033[0m"
+    exit 1
+}
+
+echo -e "\033[36m Stage 1: Upgrading base system \033[0m"
+apt-get upgrade -y
+
+echo -e "\033[36m Stage 2: Fixing broken dependencies \033[0m"
+dpkg --configure -a || true
+apt-get install -fy
+
+install_packages_from_list() {
+	local list_file="$1"
+	local list_name=$(basename "$list_file" .list)
+	
+	if [ ! -f "$list_file" ]; then
+		echo "Warning: Package list not found: $list_file"
+		return 1
+	fi
+	
+	echo -e "\033[36m Installing packages from $list_name.list \033[0m"
+	
+	local packages=$(sed 's/#.*//;/^[[:space:]]*$/d' "$list_file" | tr '\n' ' ')
+	
+	if [ -n "$packages" ]; then
+		echo "Packages: $packages"
+		${APT_INSTALL} $packages
+		if [ $? -eq 0 ]; then
+			echo "Successfully installed packages from $list_name"
+		else
+			echo "Warning: Some packages from $list_name failed to install"
+			return 1
+		fi
+	else
+		echo "No packages found in $list_name"
+	fi
+}
+
+install_packages_from_lists_dir() {
+	local lists_dir="$1"
+	
+	if [ ! -d "$lists_dir" ]; then
+		echo "Warning: Package lists directory not found: $lists_dir"
+		return 1
+	fi
+	
+	echo -e "\033[36m Reading package lists from: $lists_dir \033[0m"
+	
+	for list_file in "$lists_dir"/*.list; do
+		if [ -f "$list_file" ]; then
+			local list_name=$(basename "$list_file")
+			if [ "$list_name" = "essential.list" ]; then
+				echo "Skipping $list_name (already installed)"
+				continue
+			fi
+			install_packages_from_list "$list_file" || true
+		fi
+	done
+}
+
+echo -e "\033[36m Pre-fix dictionaries-common issue \033[0m"
+rm -f /usr/share/dict/words.pre-dictionaries-common 2>/dev/null || true
+
+echo -e "\033[36m Fix any broken packages from upgrade \033[0m"
+for i in 1 2 3; do
+    echo "Attempt $i to configure packages..."
+    dpkg --configure -a 2>&1 | tee /tmp/dpkg-configure-$i.log || true
+    apt-get install -fy 2>&1 | tee /tmp/apt-fix-$i.log || true
+    if ! dpkg -l | grep -q "^iU\|^iF"; then
+        echo "All packages configured successfully"
+        break
+    fi
+    sleep 2
+done
+
+if [ -d "/config/package-lists" ]; then
+	echo -e "\033[36m Installing packages from config/package-lists \033[0m"
+	install_packages_from_lists_dir "/config/package-lists"
+fi
+
+echo -e "\033[36m Install Rockchip hardware packages \033[0m"
+
+echo -e "\033[36m Install libmali dependencies first \033[0m"
+${APT_INSTALL} libxcb-dri2-0 libxcb-dri3-0 libxcb-present0 libxcb-sync1 libxcb-xfixes0 libwayland-server0
+
+echo -e "\033[36m Install RGA - 2D Graphics \033[0m"
+dpkg -i /packages/rga2/*.deb || apt-get install -fy
+
+echo -e "\033[36m Install libdrm \033[0m"
+dpkg -i /packages/libdrm/*.deb || apt-get install -fy
+
+echo -e "\033[36m Install libdrm-cursor \033[0m"
+dpkg -i /packages/libdrm-cursor/*.deb || apt-get install -fy
+
+echo -e "\033[36m Install Video - MPP + GStreamer \033[0m"
+dpkg -i /packages/mpp/*.deb || apt-get install -fy
+dpkg -i /packages/gst-rkmpp/*.deb || apt-get install -fy
+
+echo -e "\033[36m Install Mali GPU driver - Bifrost G52 \033[0m"
+dpkg -i /packages/libmali/libmali-bifrost-g52-g24p0-x11-wayland-gbm_1.9-1_arm64.deb || apt-get install -fy
+
+echo -e "\033[36m Install Camera \033[0m"
+dpkg -i /packages/libv4l/libv4l-rkmpp*.deb 2>/dev/null || true
+
+echo -e "\033[36m Copy packages \033[0m"
+cp /packages/libmali/libmali-*-x11*.deb / || true
+cp -rf /packages/rkisp/*.deb / || true
+cp -rf /packages/rkaiq/*.deb / || true
+cp -rf /packages/rknpu2/*.tar / || true
+if [ -d /usr/lib/firmware/rockchip ]; then
+	echo -e "\033[36m Backup Rockchip firmware \033[0m"
+	cp -a /usr/lib/firmware/rockchip /tmp/rockchip_backup
+fi
+
+echo -e "\033[36m Install camera packages \033[0m"
+dpkg -i /packages/rkisp/*.deb || apt-get install -fy
+dpkg -i /packages/rkaiq/camera_engine_rkaiq_rk3576_arm64.deb || apt-get install -fy
+
+if [ -d /tmp/rockchip_backup ]; then
+	echo -e "\033[36m Restore Rockchip firmware \033[0m"
+	mkdir -p /usr/lib/firmware/
+	cp -a /tmp/rockchip_backup /usr/lib/firmware/rockchip
+	rm -rf /tmp/rockchip_backup
+fi
+
+echo -e "\033[36m Install WiFi/BT firmware - rkwifibt \033[0m"
+${APT_INSTALL} /packages/rkwifibt/*.deb
+
+echo -e "\033[36m Setup firmware symlinks \033[0m"
+mkdir -p /system/etc /vendor/etc
+ln -sf ../../usr/lib/firmware /system/etc/firmware
+ln -sf /system/etc/firmware /vendor/etc/firmware
+
+systemctl enable wifibt-init.service || true
+
+echo -e "\033[36m Install Rockchip toolkit \033[0m"
+${APT_INSTALL} /packages/rktoolkit/*.deb
+
+if [ "$BUILD_VERSION" == "debug" ]; then
+	echo -e "\033[36m Install glmark2 - GPU benchmark \033[0m"
+	${APT_INSTALL} /packages/glmark2/*.deb
+fi
+
+echo -e "\033[36m Create users and groups \033[0m"
+echo "localhost" > /etc/hostname
+grep -q "localhost" /etc/hosts || echo "127.0.1.1 localhost" >> /etc/hosts
+groupadd -f netdev
+groupadd -f input || true
+groupadd -f kvm || true
+groupadd -f render || true
+adduser --gecos lckfb --disabled-password lckfb
+usermod -aG sudo,adm,audio,video,disk,cdrom,plugdev,users,netdev,input,kvm,render lckfb
+echo "export PATH=\$PATH:/sbin:/usr/sbin" | tee -a /home/lckfb/.bashrc
+chown lckfb:lckfb -R /home/lckfb
+
+systemctl daemon-reload || true
+
+echo -e "\033[36m System configuration \033[0m"
+
+echo -e "\033[36m Set motd banner \033[0m"
+chmod -x /etc/update-motd.d/* 2>/dev/null || true
+chmod +x /etc/update-motd.d/00-tspi 2>/dev/null || true
+
+echo -e "\033[36m Set localtime \033[0m"
+rm -f /etc/localtime
+ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
+
+echo -e "\033[36m Configure GNOME Display Manager \033[0m"
+usermod -aG video gdm || true
+mkdir -p /etc/X11/xorg.conf.d
+
+echo -e "\033[36m Configure locale \033[0m"
+echo "LANG=en_US.UTF-8" > /etc/default/locale
+locale-gen en_US.UTF-8 zh_CN.UTF-8
+
+echo -e "\033[36m Configure power management \033[0m"
+sed -i "s/#HandlePowerKey=.*/HandlePowerKey=ignore/" /etc/systemd/logind.conf
+
+echo -e "\033[36m Enable chrony for time synchronization \033[0m"
+systemctl enable chrony || true
+
+DRIVER_PKGS="librockchip-mpp1 librga2 libv4l-rkmpp gstreamer1.0-rockchip1 libmali-bifrost-g52-g24p0-x11-wayland-gbm"
+echo "$DRIVER_PKGS" | tr ' ' '\n' | xargs apt-mark hold 2>/dev/null || true
+
+if [ -d "/config/hooks" ]; then
+	echo -e "\033[36m Executing hooks from config/hooks \033[0m"
+	for hook in /config/hooks/*.sh; do
+		if [ -f "$hook" ] && [ -x "$hook" ]; then
+			hook_name=$(basename "$hook")
+			echo "Executing hook: $hook_name"
+			bash "$hook"
+			hook_exit=$?
+			if [ $hook_exit -eq 0 ]; then
+				echo "Hook $hook_name completed successfully"
+			else
+				echo "Warning: Hook $hook_name failed with exit code $hook_exit"
+			fi
+		fi
+	done
+else
+	echo -e "\033[36m No config/hooks directory found, skipping hooks \033[0m"
+fi
+
+echo -e "\033[36m Fix shadow file permissions for PAM \033[0m"
+chown root:shadow /etc/shadow
+chmod 640 /etc/shadow
+
+echo -e "\033[36m Setting user passwords \033[0m"
+echo 'lckfb:lckfb' | chpasswd
+echo 'root:root' | chpasswd
+
+echo "Verifying password hashes:"
+grep "^lckfb:" /etc/shadow | cut -d: -f1-2
+grep "^root:" /etc/shadow | cut -d: -f1-2
+
+echo -e "\033[36m Configuring root login on serial console \033[0m"
+echo "ttyFIQ0" >> /etc/securetty
+echo "ttyS0" >> /etc/securetty
+
+echo -e "\033[36m Fixing HDMI audio channel mapping errors \033[0m"
+cat > /etc/modprobe.d/hdmi-audio.conf << 'HDMIAUDIO'
+options snd_soc_hdmi_codec force_channels=2
+HDMIAUDIO
+
+setcap cap_net_raw+ep /usr/bin/ping || setcap cap_net_raw+ep /bin/ping || true
+
+echo -e "\033[36m Disable unnecessary services \033[0m"
+systemctl mask systemd-networkd-wait-online.service || true
+systemctl mask wpa_supplicant-wired@.service || true
+systemctl mask wpa_supplicant-nl80211@.service || true
+systemctl mask wpa_supplicant@.service || true
+systemctl mask whoopsie.path whoopsie.service 2>/dev/null || true
+
+echo -e "\033[36m Configure Mali GPU - blacklist panfrost \033[0m"
+cat > /etc/modprobe.d/blacklist-panfrost.conf << 'MALI'
+blacklist panfrost
+MALI
+
+echo -e "\033[36m Configure GPU environment \033[0m"
+if [ -e /usr/lib/aarch64-linux-gnu/libmali-bifrost-g52-g24p0-x11-wayland-gbm.so ]; then
+	ln -sf libmali-bifrost-g52-g24p0-x11-wayland-gbm.so /usr/lib/aarch64-linux-gnu/libmali.so
+fi
+
+if [ -d "/usr/lib/aarch64-linux-gnu/dri" ]; then
+	if [ -e "/usr/bin/X" ]; then
+		sed -i "1iexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libdrm-cursor.so.1" /usr/bin/X
+	fi
+	cd /usr/lib/aarch64-linux-gnu/dri/
+	cp kms_swrast_dri.so swrast_dri.so rockchip_dri.so / || true
+	rm -f /usr/lib/aarch64-linux-gnu/dri/*.so
+	mv /*.so /usr/lib/aarch64-linux-gnu/dri/ || true
+	cd -
+fi
+
+ln -rsf /usr/lib/*/libv4l2.so /usr/lib/ 2>/dev/null || true
+if [ -e /usr/lib/aarch64-linux-gnu/ ]; then
+	ln -Tsf lib /usr/lib64
+fi
+
+echo -e "\033[36m Enable GDM - GNOME Display Manager \033[0m"
+systemctl enable gdm3 || systemctl enable gdm || true
+
+echo -e "\033[36m Final fix for broken dependencies \033[0m"
+# Final attempt to fix any remaining issues
+for i in 1 2 3; do
+    echo "Final fix attempt $i..."
+    dpkg --configure -a 2>&1 | tee /tmp/dpkg-final-$i.log || true
+    apt-get install -fy 2>&1 | tee /tmp/apt-final-$i.log || true
+    if ! dpkg -l | grep -q "^iU\|^iF"; then
+        echo "All packages configured successfully"
+        break
+    fi
+    sleep 2
+done
+
+# Show any remaining broken packages
+echo "Checking for any remaining broken packages..."
+dpkg -l | grep "^iU\|^iF" || echo "No broken packages found"
+
+echo -e "\033[36m Cleanup \033[0m"
+apt-get autoremove -y
+apt-get clean
+rm -rf /var/lib/apt/lists/*
+rm -rf /var/cache/apt/archives/*.deb
+rm -rf /var/cache/debconf/*
+rm -rf /packages/
+rm -rf /config/
+
+echo -e "\033[36m Ubuntu Noble rootfs build complete! \033[0m"

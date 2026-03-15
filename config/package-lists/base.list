@@ -1,0 +1,93 @@
+# Ubuntu Noble GNOME Desktop - Base Packages
+# Note: Essential packages (python3, systemd, adduser, etc.) are in essential.list
+
+# System utilities
+udev
+kmod
+
+# Power management
+pm-utils
+triggerhappy
+
+# Network
+network-manager
+network-manager-gnome
+wireless-tools
+wpasupplicant
+iw
+rfkill
+openssh-client
+openssh-server
+
+# GNOME Desktop
+ubuntu-desktop-minimal
+gdm3
+gnome-shell
+gnome-terminal
+gnome-control-center
+gnome-system-monitor
+nautilus
+gnome-software
+xwayland
+gnome-keyring
+libpam-gnome-keyring
+neofetch
+
+# Bluetooth
+bluez
+blueman
+pulseaudio-module-bluetooth
+
+# Audio
+pulseaudio
+alsa-utils
+pavucontrol
+
+# Video/Graphics
+mesa-utils
+x11-utils
+x11-xserver-utils
+
+# Utilities
+vim
+nano
+wget
+curl
+htop
+net-tools
+gnupg
+bash-completion
+hardinfo
+iotop
+iperf
+stress-ng
+powertop
+dnsutils
+traceroute
+build-essential
+git
+cmake
+tree
+rsync
+zip
+unzip
+strace
+gdb
+screen
+tmux
+
+# Language support
+language-pack-en
+language-pack-zh-hans
+fonts-noto-cjk
+fonts-wqy-zenhei
+ibus
+ibus-libpinyin
+
+# Time synchronization
+chrony
+
+# Hardware tools
+i2c-tools
+usbutils
+pciutils

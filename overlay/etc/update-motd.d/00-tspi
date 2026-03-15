@@ -1,0 +1,62 @@
+#!/bin/sh
+
+LC_ALL=C
+
+NOW=$(date '+%Y-%m-%d %H:%M:%S')
+TZSTR=$(date +%Z)
+UPTIME_PRETTY=$(uptime -p 2>/dev/null | sed 's/^up //')
+LOAD=$(awk '{print $1","$2","$3}' /proc/loadavg 2>/dev/null)
+
+CPU_CORES=$(command -v nproc >/dev/null 2>&1 && nproc || awk -F: '/^processor/ {c++} END {print c}' /proc/cpuinfo)
+CPU_MODEL=$(awk -F: '/model name/ {print $2; exit}' /proc/cpuinfo 2>/dev/null | sed -e 's/^[ \t]*//' -e 's/[ ]\{2,\}/ /g' | cut -c1-40)
+[ -z "$CPU_MODEL" ] && CPU_MODEL=$(uname -m)
+
+MEM_LINE=$(free -m | awk '/^Mem:/')
+MEM_USED=$(echo "$MEM_LINE" | awk '{print $3}')
+MEM_TOTAL=$(echo "$MEM_LINE" | awk '{print $2}')
+MEM_AVAIL=$(echo "$MEM_LINE" | awk '{print $7}')
+
+DISK_LINE=$(df -Ph / 2>/dev/null | awk 'NR==2')
+DISK_USED=$(echo "$DISK_LINE" | awk '{print $3}')
+DISK_TOTAL=$(echo "$DISK_LINE" | awk '{print $2}')
+DISK_PCT=$(echo "$DISK_LINE" | awk '{print $5}')
+
+IPV4=$(ip -o -4 addr show scope global 2>/dev/null | awk '{gsub("/.*","",$4); printf "%s:%s ",$2,$4}' | sed 's/[ ]$//')
+[ -z "$IPV4" ] && IPV4="none"
+
+KERNEL=$(uname -sr)
+VIRT=$(command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt 2>/dev/null || echo "-")
+[ -f /.dockerenv ] && VIRT="$VIRT/docker"
+[ -d /var/run/secrets/kubernetes.io ] && VIRT="$VIRT/k8s"
+
+IS_UTF8=0
+case "${LANG}${LC_CTYPE}" in
+  *UTF-8*|*utf8*) IS_UTF8=1 ;;
+esac
+
+echo ""
+echo "=========================================="
+echo "  Time    : $NOW ($TZSTR)"
+echo "  Uptime  : ${UPTIME_PRETTY:-unknown}"
+echo "  Load    : $LOAD"
+echo "  CPU     : $CPU_CORES cores / $CPU_MODEL"
+echo "  Memory  : ${MEM_USED}/${MEM_TOTAL}MiB (avail:${MEM_AVAIL}MiB)"
+echo "  Storage : ${DISK_USED}/${DISK_TOTAL} ($DISK_PCT)"
+echo "  IPv4    : $IPV4"
+echo "  Kernel  : $KERNEL"
+echo "  Virt    : $VIRT"
+echo "=========================================="
+
+cat <<'BANNER'
+
+Welcome to use:
+
+████████╗ █████╗ ██╗███████╗██╗  ██╗ █████╗ ███╗   ██╗      ██████╗ ██╗
+╚══██╔══╝██╔══██╗██║██╔════╝██║  ██║██╔══██╗████╗  ██║      ██╔══██╗
+   ██║   ███████║██║███████╗███████║███████║██╔██╗ ██║ ███╗ ██████╔╝██║
+   ██║   ██╔══██║██║╚════██║██╔══██║██╔══██║██║╚██╗██║ ╚══╝ ██╔═══╝ ██║
+   ██║   ██║  ██║██║███████║██║  ██║██║  ██║██║ ╚████║      ██║     ██║
+   ╚═╝   ╚═╝  ╚═╝╚═╝╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝      ╚═╝     ╚═╝
+
+BANNER
+exit 0

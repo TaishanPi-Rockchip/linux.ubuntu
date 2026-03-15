@@ -1,0 +1,11 @@
+[Unit]
+Description=Set Mali GPU to Performance Mode
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo performance > /sys/class/devfreq/27800000.gpu/governor'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

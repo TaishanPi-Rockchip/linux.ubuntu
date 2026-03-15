@@ -1,0 +1,5 @@
+binary/
+ubuntu*.tar.gz
+ubuntu*.img
+wget-log*
+SHA256SUMS
