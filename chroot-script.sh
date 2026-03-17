@@ -284,6 +284,7 @@ groupadd -f kvm || true
 groupadd -f render || true
 adduser --gecos lckfb --disabled-password lckfb
 usermod -aG sudo,adm,audio,video,disk,cdrom,plugdev,users,netdev,input,kvm,render lckfb
+cp /etc/skel/.bashrc /home/lckfb/.bashrc
 echo "export PATH=\$PATH:/sbin:/usr/sbin" | tee -a /home/lckfb/.bashrc
 chown lckfb:lckfb -R /home/lckfb
 
