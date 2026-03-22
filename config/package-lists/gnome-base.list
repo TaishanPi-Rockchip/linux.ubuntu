@@ -41,6 +41,9 @@ pulseaudio-module-bluetooth
 pulseaudio
 alsa-utils
 
+# Audio recording
+gnome-sound-recorder
+
 # Video/Graphics
 mesa-utils
 x11-utils

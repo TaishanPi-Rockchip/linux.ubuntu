@@ -36,6 +36,12 @@ sudo cp -rpf packages/$ARCH/* $TARGET_ROOTFS_DIR/packages
 # overlay folder (use rsync to properly handle symlink overwriting)
 sudo rsync -a --checksum --no-owner --no-group overlay/ $TARGET_ROOTFS_DIR/
 
+# desktop-specific overlay
+DESKTOP_TARGET="${RK_UBUNTU_TARGET:-gnome}"
+if [ -d "overlay-${DESKTOP_TARGET}" ]; then
+	sudo rsync -a --checksum --no-owner --no-group overlay-${DESKTOP_TARGET}/ $TARGET_ROOTFS_DIR/
+fi
+
 # overlay-firmware folder
 sudo rsync -a --checksum --no-owner --no-group overlay-firmware/ $TARGET_ROOTFS_DIR/
 
@@ -90,8 +96,8 @@ else
 	echo "" | sudo tee $TARGET_ROOTFS_DIR/tmp/ubuntu_mirror.conf > /dev/null
 fi
 
-# Execute chroot script
-sudo chroot $TARGET_ROOTFS_DIR /bin/bash /tmp/chroot-script.sh "$ID" "$VERSION"
+# Execute chroot script with environment variables
+sudo chroot $TARGET_ROOTFS_DIR /bin/bash -c "export RK_UBUNTU_TARGET='${RK_UBUNTU_TARGET:-gnome}' && /bin/bash /tmp/chroot-script.sh $ID $VERSION"
 
 # Cleanup
 sudo rm -f $TARGET_ROOTFS_DIR/tmp/chroot-script.sh

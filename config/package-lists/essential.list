@@ -22,3 +22,6 @@ sudo
 # System utilities
 lsb-release
 libcap2-bin
+
+# Locale support (provides locale-gen command)
+locales

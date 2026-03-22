@@ -3,6 +3,9 @@ set -e
 
 BUILD_ID="$1"
 BUILD_VERSION="$2"
+UBUNTU_TARGET="${RK_UBUNTU_TARGET:-gnome}"
+
+echo -e "\033[36m Building Ubuntu with desktop: $UBUNTU_TARGET \033[0m"
 
 if [ "$BUILD_ID" -ne 0 ] 2>/dev/null; then
 	find / -user "$BUILD_ID" -exec chown -h 0:0 {} \; 2>/dev/null || true
@@ -209,7 +212,8 @@ done
 
 if [ -d "/config/package-lists" ]; then
 	echo -e "\033[36m Installing packages from config/package-lists \033[0m"
-	install_packages_from_lists_dir "/config/package-lists"
+	install_packages_from_list "/config/package-lists/${UBUNTU_TARGET}-base.list" || true
+	install_packages_from_list "/config/package-lists/hardware.list" || true
 fi
 
 echo -e "\033[36m Install Rockchip hardware packages \033[0m"
@@ -303,8 +307,7 @@ echo -e "\033[36m Set localtime \033[0m"
 rm -f /etc/localtime
 ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
 
-echo -e "\033[36m Configure GNOME Display Manager \033[0m"
-usermod -aG video gdm || true
+echo -e "\033[36m Create Xorg config directory \033[0m"
 mkdir -p /etc/X11/xorg.conf.d
 
 echo -e "\033[36m Configure locale \033[0m"
@@ -337,6 +340,23 @@ if [ -d "/config/hooks" ]; then
 	done
 else
 	echo -e "\033[36m No config/hooks directory found, skipping hooks \033[0m"
+fi
+
+if [ -d "/config/hooks/${UBUNTU_TARGET}" ]; then
+	echo -e "\033[36m Executing desktop-specific hooks for ${UBUNTU_TARGET} \033[0m"
+	for hook in /config/hooks/${UBUNTU_TARGET}/*.sh; do
+		if [ -f "$hook" ] && [ -x "$hook" ]; then
+			hook_name=$(basename "$hook")
+			echo "Executing ${UBUNTU_TARGET} hook: $hook_name"
+			bash "$hook"
+			hook_exit=$?
+			if [ $hook_exit -eq 0 ]; then
+				echo "Hook $hook_name completed successfully"
+			else
+				echo "Warning: Hook $hook_name failed with exit code $hook_exit"
+			fi
+		fi
+	done
 fi
 
 echo -e "\033[36m Fix shadow file permissions for PAM \033[0m"
@@ -394,9 +414,6 @@ ln -rsf /usr/lib/*/libv4l2.so /usr/lib/ 2>/dev/null || true
 if [ -e /usr/lib/aarch64-linux-gnu/ ]; then
 	ln -Tsf lib /usr/lib64
 fi
-
-echo -e "\033[36m Enable GDM - GNOME Display Manager \033[0m"
-systemctl enable gdm3 || systemctl enable gdm || true
 
 echo -e "\033[36m Final fix for broken dependencies \033[0m"
 # Final attempt to fix any remaining issues

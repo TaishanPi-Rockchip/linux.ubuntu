@@ -1,0 +1,116 @@
+# Ubuntu Noble Xubuntu Desktop - Base Packages
+# Note: Essential packages (python3, systemd, adduser, etc.) are in essential.list
+
+# System utilities
+udev
+kmod
+
+# Power management
+pm-utils
+triggerhappy
+
+# Network
+network-manager
+network-manager-gnome
+wireless-tools
+wpasupplicant
+iw
+rfkill
+openssh-client
+openssh-server
+
+# Xfce4 Desktop Environment
+xfce4
+xfce4-goodies
+xfce4-power-manager
+xfce4-screensaver
+xfce4-notifyd
+xfce4-terminal
+xfce4-whiskermenu-plugin
+xfce4-pulseaudio-plugin
+xfce4-statusnotifier-plugin
+thunar
+thunar-volman
+thunar-archive-plugin
+thunar-media-tags-plugin
+
+# LightDM Display Manager
+lightdm
+lightdm-gtk-greeter
+lightdm-gtk-greeter-settings
+
+# File management and desktop integration
+gvfs
+gvfs-backends
+gvfs-fuse
+tumbler
+xdg-utils
+xdg-user-dirs
+xdg-user-dirs-gtk
+
+# Bluetooth (Xfce uses Blueman)
+bluez
+blueman
+pulseaudio-module-bluetooth
+
+# Audio (Xfce native controls)
+pulseaudio
+pavucontrol
+alsa-utils
+
+# Video/Graphics
+mesa-utils
+x11-utils
+x11-xserver-utils
+
+# Appearance
+greybird-gtk-theme
+elementary-xfce-icon-theme
+fonts-dejavu
+
+# Utilities
+vim
+nano
+wget
+curl
+htop
+net-tools
+gnupg
+bash-completion
+iotop
+iperf
+stress-ng
+powertop
+dnsutils
+traceroute
+build-essential
+git
+cmake
+tree
+rsync
+zip
+unzip
+strace
+gdb
+screen
+tmux
+neofetch
+
+# Language support
+language-pack-en
+language-pack-zh-hans
+fonts-noto-cjk
+fonts-wqy-zenhei
+ibus
+ibus-libpinyin
+
+# Time synchronization
+chrony
+
+# Hardware tools
+i2c-tools
+usbutils
+pciutils
+
+# Camera
+cheese
