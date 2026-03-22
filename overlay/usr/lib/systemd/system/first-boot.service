@@ -1,0 +1,16 @@
+[Unit]
+Description=Stop PackageKit on first boot to prevent apt lock
+DefaultDependencies=no
+After=network.target
+Before=gdm.service
+ConditionPathExists=!/var/lib/first-boot-done
+
+[Service]
+Type=oneshot
+ExecStart=/bin/touch /var/lib/first-boot-done
+ExecStart=/bin/systemctl stop packagekit.service
+ExecStart=/bin/systemctl stop packagekitd.service
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

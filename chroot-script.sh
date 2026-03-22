@@ -133,6 +133,9 @@ python3 --version || {
     exit 1
 }
 
+echo -e "\033[36m Diverting ALSA UCM2 configuration \033[0m"
+dpkg-divert --local --add /usr/share/alsa/ucm2/ucm.conf
+
 echo -e "\033[36m Stage 1: Upgrading base system \033[0m"
 apt-get upgrade -y
 
@@ -407,6 +410,18 @@ for i in 1 2 3; do
     fi
     sleep 2
 done
+
+# disable apt timers to prevent issues during first boot
+systemctl stop apt-daily.timer
+systemctl disable apt-daily.timer
+systemctl stop apt-daily-upgrade.timer
+systemctl disable apt-daily-upgrade.timer
+
+# disable PackageKit automatic refresh to prevent apt lock on first boot
+systemctl stop packagekit-offline-update.service 2>/dev/null || true
+systemctl disable packagekit-offline-update.service 2>/dev/null || true
+# stop packagekit but don't mask it - user can still use gnome-software
+systemctl stop packagekit.service 2>/dev/null || true
 
 # Show any remaining broken packages
 echo "Checking for any remaining broken packages..."

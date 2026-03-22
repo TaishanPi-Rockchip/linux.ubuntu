@@ -33,15 +33,13 @@ gnome-keyring
 libpam-gnome-keyring
 neofetch
 
-# Bluetooth
+# Bluetooth (GNOME native via gnome-control-center)
 bluez
-blueman
 pulseaudio-module-bluetooth
 
-# Audio
+# Audio (GNOME native controls via gnome-shell)
 pulseaudio
 alsa-utils
-pavucontrol
 
 # Video/Graphics
 mesa-utils
@@ -57,7 +55,6 @@ htop
 net-tools
 gnupg
 bash-completion
-hardinfo
 iotop
 iperf
 stress-ng

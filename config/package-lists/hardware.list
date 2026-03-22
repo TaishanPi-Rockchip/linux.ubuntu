@@ -11,8 +11,21 @@ gstreamer1.0-alsa
 gstreamer1.0-plugins-base-apps
 
 # Camera
-cheese
+# NOTE: GNOME camera apps (cheese, gnome-snapshot) do not work on RK3576.
+# Root cause: the rkisp_v10 driver does not implement VIDIOC_ENUM_FRAMEINTERVALS,
+# so PipeWire SPA v4l2 emits GStreamer caps with framerate={} (empty set).
+# libcheese / aperture filter out any device without a valid framerate range,
+# resulting in "No Camera Found". Use gst-launch-1.0 with v4l2src + waylandsink
+# for camera preview instead; no extra package is needed.
+# v4l-utils is kept for v4l2-ctl debugging.
 v4l-utils
+# libcamera cannot detect rkisp cameras on RK3576 (cam --list returns nothing).
+# libspa-0.2-libcamera causes WirePlumber to load a second camera backend that
+# conflicts with the v4l2 path and interferes with device enumeration.
+# All three packages are therefore removed:
+# libcamera-tools      # removed: cam/qcam cannot see rkisp cameras
+# libcamera-ipa        # removed: rkisp uses rkaiq for 3A, not the libcamera IPA
+# libspa-0.2-libcamera # removed: conflicts with v4l2 path in WirePlumber
 
 # Audio recording
 gnome-sound-recorder
