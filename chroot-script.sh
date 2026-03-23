@@ -475,16 +475,20 @@ for i in 1 2 3; do
 done
 
 # disable apt timers to prevent issues during first boot
-systemctl stop apt-daily.timer
-systemctl disable apt-daily.timer
-systemctl stop apt-daily-upgrade.timer
-systemctl disable apt-daily-upgrade.timer
+systemctl stop apt-daily.timer 2>/dev/null || true
+systemctl disable apt-daily.timer 2>/dev/null || true
+systemctl stop apt-daily-upgrade.timer 2>/dev/null || true
+systemctl disable apt-daily-upgrade.timer 2>/dev/null || true
 
 # disable PackageKit automatic refresh to prevent apt lock on first boot
 systemctl stop packagekit-offline-update.service 2>/dev/null || true
 systemctl disable packagekit-offline-update.service 2>/dev/null || true
 # stop packagekit but don't mask it - user can still use gnome-software
 systemctl stop packagekit.service 2>/dev/null || true
+
+# Enable the quiet kernel logging function
+# Avoid congestion in the serial terminal caused by excessive dmesg logs
+systemctl enable quiet-kernel-log.service || true
 
 # Show any remaining broken packages
 echo "Checking for any remaining broken packages..."

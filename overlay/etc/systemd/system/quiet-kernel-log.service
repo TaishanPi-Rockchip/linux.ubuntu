@@ -1,0 +1,11 @@
+[Unit]
+Description=Reduce kernel console log level after boot
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/dmesg -n 3
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
