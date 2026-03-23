@@ -89,6 +89,18 @@ trap './ch-mount.sh -u '"$TARGET_ROOTFS_DIR"' 2>/dev/null || true' EXIT
 # Copy chroot script into the rootfs
 sudo cp chroot-script.sh $TARGET_ROOTFS_DIR/tmp/
 
+# Register QEMU static binary into chroot (required for ARM64 binary execution via binfmt_misc)
+QEMU_ARCH="aarch64"
+QEMU_INTERPRETER=$(grep -m1 "^interpreter" /proc/sys/fs/binfmt_misc/qemu-${QEMU_ARCH} 2>/dev/null | awk '{print $2}')
+if [ -z "$QEMU_INTERPRETER" ]; then
+	echo -e "\033[31m ERROR: binfmt_misc/qemu-${QEMU_ARCH} not found. Is qemu-user-static installed? \033[0m"
+	exit 1
+fi
+QEMU_DEST="$TARGET_ROOTFS_DIR$(dirname $QEMU_INTERPRETER)"
+sudo mkdir -p "$QEMU_DEST"
+sudo cp "$QEMU_INTERPRETER" "$QEMU_DEST/"
+echo -e "\033[36m Registered QEMU: $QEMU_INTERPRETER \033[0m"
+
 # Prepare mirror configuration
 if [ -n "$RK_UBUNTU_MIRROR" ]; then
 	echo "$RK_UBUNTU_MIRROR" | sudo tee $TARGET_ROOTFS_DIR/tmp/ubuntu_mirror.conf > /dev/null
@@ -97,10 +109,11 @@ else
 fi
 
 # Execute chroot script with environment variables
-sudo chroot $TARGET_ROOTFS_DIR /bin/bash -c "export RK_UBUNTU_TARGET='${RK_UBUNTU_TARGET:-gnome}' && /bin/bash /tmp/chroot-script.sh $ID $VERSION"
+sudo chroot $TARGET_ROOTFS_DIR /bin/bash -c "export RK_UBUNTU_TARGET='${RK_UBUNTU_TARGET:-gnome}' && /bin/bash /tmp/chroot-script.sh $ID $VERSION" 2>&1 | stdbuf -oL tr -d '\r'
 
 # Cleanup
 sudo rm -f $TARGET_ROOTFS_DIR/tmp/chroot-script.sh
+sudo rm -f "$TARGET_ROOTFS_DIR$QEMU_INTERPRETER"
 
 ./ch-mount.sh -u $TARGET_ROOTFS_DIR || true
 

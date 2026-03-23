@@ -30,6 +30,9 @@ export DEBIAN_PRIORITY=critical
 export DEBCONF_NONINTERACTIVE_SEEN=true
 export PYTHONDONTWRITEBYTECODE=1
 export PIP_NO_CACHE_DIR=1
+export TERM=dumb
+export NO_COLOR=1
+export DPKG_PROGRESS_FD=0
 
 cat > /etc/apt/apt.conf.d/99-no-conffile-prompt << 'DPKG'
 Dpkg::Options {
@@ -37,6 +40,15 @@ Dpkg::Options {
    "--force-confold";
 }
 DPKG
+
+cat > /etc/apt/apt.conf.d/99-build-no-progress << 'NOPROGRESS'
+Dpkg::Progress "0";
+Dpkg::Progress-Fancy "0";
+Dpkg::Use-Pty "0";
+APT::Color "0";
+Acquire::Progress "0";
+Acquire::Progress::Fancy "0";
+NOPROGRESS
 
 echo -e "\033[36m Disable apport during build to avoid qemu errors \033[0m"
 systemctl stop apport.service 2>/dev/null || true
@@ -109,9 +121,9 @@ else
 	echo -e "\033[33m No mirror configuration found, using default sources.list \033[0m"
 fi
 
-export APT_INSTALL="apt-get install -fy --allow-downgrades"
+export APT_INSTALL="apt-get -o Dpkg::Use-Pty=0 install -fyq --allow-downgrades"
 
-apt-get update
+apt-get -o Dpkg::Use-Pty=0 update
 
 echo -e "\033[36m Installing essential system packages from config \033[0m"
 if [ -f "/config/package-lists/essential.list" ]; then
@@ -140,37 +152,71 @@ echo -e "\033[36m Diverting ALSA UCM2 configuration \033[0m"
 dpkg-divert --local --add /usr/share/alsa/ucm2/ucm.conf
 
 echo -e "\033[36m Stage 1: Upgrading base system \033[0m"
-apt-get upgrade -y
+apt-get -o Dpkg::Use-Pty=0 upgrade -yq
 
 echo -e "\033[36m Stage 2: Fixing broken dependencies \033[0m"
 dpkg --configure -a || true
-apt-get install -fy
+apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 install_packages_from_list() {
 	local list_file="$1"
 	local list_name=$(basename "$list_file" .list)
-	
+
 	if [ ! -f "$list_file" ]; then
 		echo "Warning: Package list not found: $list_file"
 		return 1
 	fi
-	
+
 	echo -e "\033[36m Installing packages from $list_name.list \033[0m"
-	
-	local packages=$(sed 's/#.*//;/^[[:space:]]*$/d' "$list_file" | tr '\n' ' ')
-	
-	if [ -n "$packages" ]; then
-		echo "Packages: $packages"
-		${APT_INSTALL} $packages
-		if [ $? -eq 0 ]; then
-			echo "Successfully installed packages from $list_name"
-		else
-			echo "Warning: Some packages from $list_name failed to install"
-			return 1
-		fi
-	else
+
+	local packages
+	packages=$(sed 's/#.*//;/^[[:space:]]*$/d' "$list_file")
+
+	if [ -z "$packages" ]; then
 		echo "No packages found in $list_name"
+		return 1
 	fi
+
+	local total
+	total=$(echo "$packages" | wc -l)
+	echo "Total packages to install: $total"
+
+	# Phase 1: bulk install — one apt call for all packages, much faster
+	local pkg_list
+	pkg_list=$(echo "$packages" | tr '\n' ' ')
+	echo -e "\033[36m Phase 1: bulk installing all $total packages... \033[0m"
+	if ${APT_INSTALL} $pkg_list; then
+		echo -e "\033[32m All $total packages installed successfully \033[0m"
+		return 0
+	fi
+
+	# Phase 2: bulk failed, retry one by one to identify bad packages
+	echo -e "\033[33m Bulk install failed, retrying packages individually... \033[0m"
+	
+	local failed_packages=""
+	local success_count=0
+	local fail_count=0
+
+	while IFS= read -r pkg; do
+		[ -z "$pkg" ] && continue
+		echo -e "\033[36m Installing $pkg... \033[0m"
+		if ${APT_INSTALL} "$pkg"; then
+			echo -e "\033[32m ✓ $pkg installed successfully \033[0m"
+			((success_count++))
+		else
+			echo -e "\033[31m ✗ $pkg installation failed \033[0m"
+			failed_packages="$failed_packages $pkg"
+			((fail_count++))
+		fi
+	done <<< "$packages"
+
+	echo -e "\033[36m Summary for $list_name: $success_count succeeded, $fail_count failed \033[0m"
+
+	if [ -n "$failed_packages" ]; then
+		echo -e "\033[33m Failed packages:$failed_packages \033[0m"
+	fi
+
+	[ $success_count -gt 0 ] && return 0 || return 1
 }
 
 install_packages_from_lists_dir() {
@@ -202,7 +248,7 @@ echo -e "\033[36m Fix any broken packages from upgrade \033[0m"
 for i in 1 2 3; do
     echo "Attempt $i to configure packages..."
     dpkg --configure -a 2>&1 | tee /tmp/dpkg-configure-$i.log || true
-    apt-get install -fy 2>&1 | tee /tmp/apt-fix-$i.log || true
+    apt-get -o Dpkg::Use-Pty=0 install -fyq 2>&1 | tee /tmp/apt-fix-$i.log || true
     if ! dpkg -l | grep -q "^iU\|^iF"; then
         echo "All packages configured successfully"
         break
@@ -222,20 +268,20 @@ echo -e "\033[36m Install libmali dependencies first \033[0m"
 ${APT_INSTALL} libxcb-dri2-0 libxcb-dri3-0 libxcb-present0 libxcb-sync1 libxcb-xfixes0 libwayland-server0
 
 echo -e "\033[36m Install RGA - 2D Graphics \033[0m"
-dpkg -i /packages/rga2/*.deb || apt-get install -fy
+dpkg -i /packages/rga2/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 echo -e "\033[36m Install libdrm \033[0m"
-dpkg -i /packages/libdrm/*.deb || apt-get install -fy
+dpkg -i /packages/libdrm/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 echo -e "\033[36m Install libdrm-cursor \033[0m"
-dpkg -i /packages/libdrm-cursor/*.deb || apt-get install -fy
+dpkg -i /packages/libdrm-cursor/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 echo -e "\033[36m Install Video - MPP + GStreamer \033[0m"
-dpkg -i /packages/mpp/*.deb || apt-get install -fy
-dpkg -i /packages/gst-rkmpp/*.deb || apt-get install -fy
+dpkg -i /packages/mpp/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
+dpkg -i /packages/gst-rkmpp/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 echo -e "\033[36m Install Mali GPU driver - Bifrost G52 \033[0m"
-dpkg -i /packages/libmali/libmali-bifrost-g52-g24p0-x11-wayland-gbm_1.9-1_arm64.deb || apt-get install -fy
+dpkg -i /packages/libmali/libmali-bifrost-g52-g24p0-x11-wayland-gbm_1.9-1_arm64.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 echo -e "\033[36m Install Camera \033[0m"
 dpkg -i /packages/libv4l/libv4l-rkmpp*.deb 2>/dev/null || true
@@ -251,8 +297,8 @@ if [ -d /usr/lib/firmware/rockchip ]; then
 fi
 
 echo -e "\033[36m Install camera packages \033[0m"
-dpkg -i /packages/rkisp/*.deb || apt-get install -fy
-dpkg -i /packages/rkaiq/camera_engine_rkaiq_rk3576_arm64.deb || apt-get install -fy
+dpkg -i /packages/rkisp/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
+dpkg -i /packages/rkaiq/camera_engine_rkaiq_rk3576_arm64.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 if [ -d /tmp/rockchip_backup ]; then
 	echo -e "\033[36m Restore Rockchip firmware \033[0m"
@@ -275,7 +321,7 @@ echo -e "\033[36m Install Rockchip toolkit \033[0m"
 ${APT_INSTALL} /packages/rktoolkit/*.deb
 
 echo -e "\033[36m Install Firefox \033[0m"
-dpkg -i /packages/firefox/*.deb || apt-get install -fy
+dpkg -i /packages/firefox/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 if [ "$BUILD_VERSION" == "debug" ]; then
 	echo -e "\033[36m Install glmark2 - GPU benchmark \033[0m"
@@ -420,7 +466,7 @@ echo -e "\033[36m Final fix for broken dependencies \033[0m"
 for i in 1 2 3; do
     echo "Final fix attempt $i..."
     dpkg --configure -a 2>&1 | tee /tmp/dpkg-final-$i.log || true
-    apt-get install -fy 2>&1 | tee /tmp/apt-final-$i.log || true
+    apt-get -o Dpkg::Use-Pty=0 install -fyq 2>&1 | tee /tmp/apt-final-$i.log || true
     if ! dpkg -l | grep -q "^iU\|^iF"; then
         echo "All packages configured successfully"
         break
@@ -445,8 +491,9 @@ echo "Checking for any remaining broken packages..."
 dpkg -l | grep "^iU\|^iF" || echo "No broken packages found"
 
 echo -e "\033[36m Cleanup \033[0m"
-apt-get autoremove -y
-apt-get clean
+apt-get -o Dpkg::Use-Pty=0 autoremove -yq
+apt-get -o Dpkg::Use-Pty=0 clean
+rm /etc/apt/apt.conf.d/99-build-no-progress
 rm -rf /var/lib/apt/lists/*
 rm -rf /var/cache/apt/archives/*.deb
 rm -rf /var/cache/debconf/*
