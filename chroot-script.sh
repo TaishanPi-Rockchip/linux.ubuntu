@@ -267,7 +267,13 @@ echo -e "\033[36m Install Rockchip hardware packages \033[0m"
 echo -e "\033[36m Install libmali dependencies first \033[0m"
 ${APT_INSTALL} libxcb-dri2-0 libxcb-dri3-0 libxcb-present0 libxcb-sync1 libxcb-xfixes0 libwayland-server0
 
+# install xubuntu packages and hold packages
+if [ "$UBUNTU_TARGET" = "gnome" ]; then
+    dpkg -i --force-downgrade /packages/wayland/*.deb
+fi
+
 echo -e "\033[36m Install RGA - 2D Graphics \033[0m"
+dpkg -i /packages/rga/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 dpkg -i /packages/rga2/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 echo -e "\033[36m Install libdrm \033[0m"
@@ -474,6 +480,25 @@ for i in 1 2 3; do
     sleep 2
 done
 
+# install xubuntu packages and hold packages
+if [ "$UBUNTU_TARGET" = "xubuntu" ]; then
+    dpkg -i --force-downgrade /packages/xserver/*.deb
+	dpkg -i --force-downgrade /packages/gst-plugins-bad1.0/*.deb
+	dpkg -i --force-downgrade /packages/gst-plugins-base1.0/*.deb
+	dpkg -i --force-downgrade /packages/gst-plugins-good1.0/*.deb
+	dpkg -i --force-downgrade /packages/gst-plugins-ugly1.0/*.deb
+
+    apt-mark hold xserver-xorg-core xserver-common \
+		xserver-xorg-legacy xserver-xorg-input-all \
+		xserver-xorg-video-fbdev xserver-xorg-video-amdgpu \
+		gstreamer1.0-rockchip1 gstreamer1.0-plugins-bad \
+		gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+		gstreamer1.0-plugins-ugly || true
+fi
+
+# one final check for any broken packages after all installations and fixes
+apt --fix-broken install -y || true
+
 # disable apt timers to prevent issues during first boot
 systemctl stop apt-daily.timer 2>/dev/null || true
 systemctl disable apt-daily.timer 2>/dev/null || true
@@ -503,5 +528,8 @@ rm -rf /var/cache/apt/archives/*.deb
 rm -rf /var/cache/debconf/*
 rm -rf /packages/
 rm -rf /config/
+
+# time sync is important for apt and other operations, ensure it's enabled
+timedatectl set-ntp true
 
 echo -e "\033[36m Ubuntu Noble rootfs build complete! \033[0m"

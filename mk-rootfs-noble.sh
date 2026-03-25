@@ -43,13 +43,13 @@ if [ -d "overlay-${DESKTOP_TARGET}" ]; then
 fi
 
 # overlay-firmware folder
-sudo rsync -a --checksum --no-owner --no-group overlay-firmware/ $TARGET_ROOTFS_DIR/
+# sudo rsync -a --checksum --no-owner --no-group overlay-firmware/ $TARGET_ROOTFS_DIR/
 
 # overlay-debug folder
 # adb, video, camera test file
-if [ "$VERSION" == "debug" ]; then
-	sudo cp -rpf overlay-debug/* $TARGET_ROOTFS_DIR/ 2>/dev/null || true
-fi
+# if [ "$VERSION" == "debug" ]; then
+# 	sudo cp -rpf overlay-debug/* $TARGET_ROOTFS_DIR/ 2>/dev/null || true
+# fi
 
 # config folder (for hooks and package lists)
 sudo mkdir -p $TARGET_ROOTFS_DIR/config

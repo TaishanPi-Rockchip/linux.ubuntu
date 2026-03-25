@@ -11,12 +11,16 @@ triggerhappy
 
 # Network
 network-manager
+network-manager-gnome
 wireless-tools
 wpasupplicant
 iw
 rfkill
 openssh-client
 openssh-server
+
+# Software management
+synaptic
 
 # Xfce4 Desktop Environment
 xfce4
@@ -56,6 +60,8 @@ pulseaudio-module-bluetooth
 pulseaudio
 pavucontrol
 alsa-utils
+rhythmbox
+gnome-sound-recorder
 
 # Video/Graphics
 mesa-utils
@@ -110,6 +116,3 @@ chrony
 i2c-tools
 usbutils
 pciutils
-
-# Camera
-cheese
