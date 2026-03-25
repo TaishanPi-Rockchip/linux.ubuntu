@@ -1,6 +1,7 @@
 [Unit]
 Description=Reduce kernel console log level after boot
-After=multi-user.target
+After=sysinit.target
+Before=getty.target
 
 [Service]
 Type=oneshot
