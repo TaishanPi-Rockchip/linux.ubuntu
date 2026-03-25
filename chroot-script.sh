@@ -480,18 +480,25 @@ for i in 1 2 3; do
     sleep 2
 done
 
-# install xubuntu packages and hold packages
 if [ "$UBUNTU_TARGET" = "xubuntu" ]; then
-    dpkg -i --force-downgrade /packages/xserver/*.deb
-	dpkg -i --force-downgrade /packages/gst-plugins-bad1.0/*.deb
-	dpkg -i --force-downgrade /packages/gst-plugins-base1.0/*.deb
-	dpkg -i --force-downgrade /packages/gst-plugins-good1.0/*.deb
-	dpkg -i --force-downgrade /packages/gst-plugins-ugly1.0/*.deb
+	echo -e "\033[36m Remove potentially conflicting high-version packages before downgrade \033[0m"
+	apt-get -o Dpkg::Use-Pty=0 remove -yq xserver-xephyr xserver-xorg-dev || true
 
-    apt-mark hold xserver-xorg-core xserver-common \
-		xserver-xorg-legacy xserver-xorg-input-all \
-		xserver-xorg-video-fbdev xserver-xorg-video-amdgpu \
-		gstreamer1.0-rockchip1 gstreamer1.0-plugins-bad \
+	echo -e "\033[36m xubuntu install local xserver packages and hold packages \033[0m"
+	dpkg -i --force-downgrade /packages/xserver/*.deb || true
+
+	apt-mark hold xserver-xorg-core xserver-common xserver-xorg-legacy \
+		xserver-xorg-input-all xserver-xorg-video-fbdev \
+		xserver-xorg-video-amdgpu || true
+
+	echo -e "\033[36m Install gst-plugins packages and hold packages \033[0m"
+	# Only downgrade GST plugins for Xubuntu, not for GNOME/Wayland to avoid breaking native Wayland apps
+	dpkg -i --force-downgrade /packages/gst-plugins-bad1.0/*.deb || true
+	dpkg -i --force-downgrade /packages/gst-plugins-base1.0/*.deb || true
+	dpkg -i --force-downgrade /packages/gst-plugins-good1.0/*.deb || true
+	dpkg -i --force-downgrade /packages/gst-plugins-ugly1.0/*.deb || true
+
+	apt-mark hold gstreamer1.0-rockchip1 gstreamer1.0-plugins-bad \
 		gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
 		gstreamer1.0-plugins-ugly || true
 fi
