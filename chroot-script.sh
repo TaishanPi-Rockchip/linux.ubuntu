@@ -267,9 +267,45 @@ echo -e "\033[36m Install Rockchip hardware packages \033[0m"
 echo -e "\033[36m Install libmali dependencies first \033[0m"
 ${APT_INSTALL} libxcb-dri2-0 libxcb-dri3-0 libxcb-present0 libxcb-sync1 libxcb-xfixes0 libwayland-server0
 
-# install xubuntu packages and hold packages
+# install desktop-specific packages
 if [ "$UBUNTU_TARGET" = "gnome" ]; then
-    dpkg -i --force-downgrade /packages/wayland/*.deb
+    echo -e "\033[36m GNOME: Skipping local wayland packages (using system versions) \033[0m"
+    echo -e "\033[36m GNOME already includes Wayland support from Ubuntu repositories \033[0m"
+elif [ "$UBUNTU_TARGET" = "xubuntu" ]; then
+    echo -e "\033[36m Xubuntu: Downgrade gstreamer BEFORE installing Rockchip hardware packages \033[0m"
+
+    echo -e "\033[36m Remove packages that depend on newer gstreamer \033[0m"
+    apt-get -o Dpkg::Use-Pty=0 remove -yq \
+        gstreamer1.0-opencv gstreamer1.0-wpe \
+        libgstreamer-opencv1.0-0 \
+        cheese libcheese-gtk25 libcheese8 \
+        libgtk-4-media-gstreamer \
+        libwebkit2gtk-4.1-0 libwebkitgtk-6.0-4 \
+        || true
+
+    echo -e "\033[36m Install gst-plugins packages (1.22.9) \033[0m"
+    dpkg -i --force-downgrade /packages/gst-plugins-base1.0/*.deb || {
+        echo -e "\033[31m Failed to install gst-plugins-base \033[0m"
+        apt-get -o Dpkg::Use-Pty=0 install -fyq
+    }
+    dpkg -i --force-downgrade /packages/gst-plugins-good1.0/*.deb || {
+        echo -e "\033[31m Failed to install gst-plugins-good \033[0m"
+        apt-get -o Dpkg::Use-Pty=0 install -fyq
+    }
+    dpkg -i --force-downgrade /packages/gst-plugins-bad1.0/*.deb || {
+        echo -e "\033[31m Failed to install gst-plugins-bad \033[0m"
+        apt-get -o Dpkg::Use-Pty=0 install -fyq
+    }
+    dpkg -i --force-downgrade /packages/gst-plugins-ugly1.0/*.deb || {
+        echo -e "\033[31m Failed to install gst-plugins-ugly \033[0m"
+        apt-get -o Dpkg::Use-Pty=0 install -fyq
+    }
+
+    apt-mark hold gstreamer1.0-rockchip1 gstreamer1.0-plugins-bad \
+        gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+        gstreamer1.0-plugins-ugly || true
+
+    echo -e "\033[32m Gstreamer downgraded to 1.22.9 for Xubuntu \033[0m"
 fi
 
 echo -e "\033[36m Install RGA - 2D Graphics \033[0m"
@@ -284,6 +320,11 @@ dpkg -i /packages/libdrm-cursor/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 echo -e "\033[36m Install Video - MPP + GStreamer \033[0m"
 dpkg -i /packages/mpp/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
+
+echo -e "\033[36m Check gstreamer version before installing gst-rkmpp \033[0m"
+GST_VERSION=$(dpkg -l | grep "gstreamer1.0-plugins-base" | awk '{print $3}' | head -1)
+echo "Current gstreamer version: $GST_VERSION"
+
 dpkg -i /packages/gst-rkmpp/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
 echo -e "\033[36m Install Mali GPU driver - Bifrost G52 \033[0m"
@@ -481,30 +522,52 @@ for i in 1 2 3; do
 done
 
 if [ "$UBUNTU_TARGET" = "xubuntu" ]; then
+	echo -e "\033[36m Xubuntu: Install local xserver packages \033[0m"
+
 	echo -e "\033[36m Remove potentially conflicting high-version packages before downgrade \033[0m"
 	apt-get -o Dpkg::Use-Pty=0 remove -yq xserver-xephyr xserver-xorg-dev || true
 
-	echo -e "\033[36m xubuntu install local xserver packages and hold packages \033[0m"
+	echo -e "\033[36m Install local xserver packages and hold \033[0m"
 	dpkg -i --force-downgrade /packages/xserver/*.deb || true
 
 	apt-mark hold xserver-xorg-core xserver-common xserver-xorg-legacy \
 		xserver-xorg-input-all xserver-xorg-video-fbdev \
 		xserver-xorg-video-amdgpu || true
 
-	echo -e "\033[36m Install gst-plugins packages and hold packages \033[0m"
-	# Only downgrade GST plugins for Xubuntu, not for GNOME/Wayland to avoid breaking native Wayland apps
-	dpkg -i --force-downgrade /packages/gst-plugins-bad1.0/*.deb || true
-	dpkg -i --force-downgrade /packages/gst-plugins-base1.0/*.deb || true
-	dpkg -i --force-downgrade /packages/gst-plugins-good1.0/*.deb || true
-	dpkg -i --force-downgrade /packages/gst-plugins-ugly1.0/*.deb || true
-
-	apt-mark hold gstreamer1.0-rockchip1 gstreamer1.0-plugins-bad \
-		gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-		gstreamer1.0-plugins-ugly || true
+	echo -e "\033[32m Xserver packages installed and held \033[0m"
 fi
 
 # one final check for any broken packages after all installations and fixes
-apt --fix-broken install -y || true
+echo -e "\033[36m Final dependency resolution - this MUST succeed \033[0m"
+for attempt in 1 2 3 4 5; do
+    echo "Dependency fix attempt $attempt/5..."
+
+    # Configure any pending packages
+    dpkg --configure -a 2>&1 | tee /tmp/dpkg-final-configure-$attempt.log
+
+    # Fix broken dependencies
+    if apt-get -o Dpkg::Use-Pty=0 install -fyq 2>&1 | tee /tmp/apt-fix-final-$attempt.log; then
+        echo -e "\033[32m Dependencies fixed successfully \033[0m"
+        break
+    fi
+
+    # Check if there are still broken packages
+    if dpkg -l | grep -q "^iU\|^iF"; then
+        echo -e "\033[33m Still have broken packages, analyzing... \033[0m"
+        dpkg -l | grep "^iU\|^iF" | tee /tmp/broken-packages-$attempt.txt
+
+        if [ $attempt -eq 5 ]; then
+            echo -e "\033[31m ERROR: Failed to fix dependencies after 5 attempts! \033[0m"
+            echo -e "\033[31m Broken packages remain - image will be unusable! \033[0m"
+            exit 1
+        fi
+    else
+        echo -e "\033[32m All packages configured successfully \033[0m"
+        break
+    fi
+
+    sleep 2
+done
 
 # disable apt timers to prevent issues during first boot
 systemctl stop apt-daily.timer 2>/dev/null || true
