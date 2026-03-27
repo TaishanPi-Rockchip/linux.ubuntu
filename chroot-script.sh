@@ -274,6 +274,13 @@ if [ "$UBUNTU_TARGET" = "gnome" ]; then
 elif [ "$UBUNTU_TARGET" = "xubuntu" ]; then
     echo -e "\033[36m Xubuntu: Downgrade gstreamer BEFORE installing Rockchip hardware packages \033[0m"
 
+    echo -e "\033[36m Install RGA first (librga2 is a hard dependency of gstreamer 1.22.9) \033[0m"
+    dpkg -i /packages/rga/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
+    dpkg -i /packages/rga2/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
+
+    echo -e "\033[36m Install libjpeg62-turbo (required by gstreamer1.0-gl and gstreamer1.0-plugins-good 1.22.9) \033[0m"
+    ${APT_INSTALL} libjpeg62-turbo
+
     echo -e "\033[36m Remove packages that depend on newer gstreamer \033[0m"
     apt-get -o Dpkg::Use-Pty=0 remove -yq \
         gstreamer1.0-opencv gstreamer1.0-wpe \
@@ -492,17 +499,6 @@ if [ -e /usr/lib/aarch64-linux-gnu/libmali-bifrost-g52-g24p0-x11-wayland-gbm.so 
 	ln -sf libmali-bifrost-g52-g24p0-x11-wayland-gbm.so /usr/lib/aarch64-linux-gnu/libmali.so
 fi
 
-if [ -d "/usr/lib/aarch64-linux-gnu/dri" ]; then
-	if [ -e "/usr/bin/X" ]; then
-		sed -i "1iexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libdrm-cursor.so.1" /usr/bin/X
-	fi
-	cd /usr/lib/aarch64-linux-gnu/dri/
-	cp kms_swrast_dri.so swrast_dri.so rockchip_dri.so / || true
-	rm -f /usr/lib/aarch64-linux-gnu/dri/*.so
-	mv /*.so /usr/lib/aarch64-linux-gnu/dri/ || true
-	cd -
-fi
-
 ln -rsf /usr/lib/*/libv4l2.so /usr/lib/ 2>/dev/null || true
 if [ -e /usr/lib/aarch64-linux-gnu/ ]; then
 	ln -Tsf lib /usr/lib64
@@ -527,6 +523,9 @@ if [ "$UBUNTU_TARGET" = "xubuntu" ]; then
 	echo -e "\033[36m Remove potentially conflicting high-version packages before downgrade \033[0m"
 	apt-get -o Dpkg::Use-Pty=0 remove -yq xserver-xephyr xserver-xorg-dev || true
 
+	echo -e "\033[36m Install xserver-xorg-dev dependencies \033[0m"
+	${APT_INSTALL} mesa-common-dev libpixman-1-dev libxcvt-dev libxfont-dev libxkbfile-dev || true
+
 	echo -e "\033[36m Install local xserver packages and hold \033[0m"
 	dpkg -i --force-downgrade /packages/xserver/*.deb || true
 
@@ -535,7 +534,40 @@ if [ "$UBUNTU_TARGET" = "xubuntu" ]; then
 		xserver-xorg-video-amdgpu || true
 
 	echo -e "\033[32m Xserver packages installed and held \033[0m"
+
+	echo -e "\033[36m Xubuntu: Downgrade Mesa to Debian Bookworm 22.3.x for Mali compatibility \033[0m"
+	# Ubuntu 24.04 ships Mesa 25.x with Panfrost causing crtc flip timeouts on Mali bifrost.
+	# Debian Bookworm Mesa 22.3.x is compatible with the Mali blob driver.
+	# libz3-4 is required by libllvm15 (Debian Bookworm) but not in Ubuntu 24.04 base
+	# Install libz3-4 and libllvm15 explicitly before the full mesa batch to avoid
+	# silent failure swallowing the dependency and breaking the entire mesa install
+	${APT_INSTALL} libz3-4
+	dpkg -i --force-downgrade /packages/mesa/libllvm15_*.deb
+	dpkg -i --force-downgrade /packages/mesa/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
+
+	apt-mark hold libgl1-mesa-dri libegl-mesa0 libgbm1 libglx-mesa0 libglapi-mesa \
+		mesa-libgallium mesa-va-drivers mesa-vdpau-drivers mesa-vulkan-drivers || true
+
+	echo -e "\033[32m Mesa downgraded to Debian Bookworm 22.3.x and held \033[0m"
 fi
+
+# DRI cleanup and LD_PRELOAD must run AFTER xserver/mesa downgrade to avoid being overwritten
+if [ -d "/usr/lib/aarch64-linux-gnu/dri" ]; then
+	if [ -e "/usr/bin/X" ]; then
+		sed -i '2i\export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libdrm-cursor.so.1' /usr/bin/X
+	fi
+	cd /usr/lib/aarch64-linux-gnu/dri/
+	cp kms_swrast_dri.so swrast_dri.so rockchip_dri.so / || true
+	rm -f /usr/lib/aarch64-linux-gnu/dri/*.so
+	mv /*.so /usr/lib/aarch64-linux-gnu/dri/ || true
+	cd -
+fi
+
+# Enable the quiet kernel logging function
+# Avoid congestion in the serial terminal caused by excessive dmesg logs
+# Must run BEFORE the final dependency check which may exit 1
+systemctl enable quiet-kernel-log.service || true
+systemctl enable gpu-performance.service || true
 
 # one final check for any broken packages after all installations and fixes
 echo -e "\033[36m Final dependency resolution - this MUST succeed \033[0m"
@@ -581,9 +613,10 @@ systemctl disable packagekit-offline-update.service 2>/dev/null || true
 # stop packagekit but don't mask it - user can still use gnome-software
 systemctl stop packagekit.service 2>/dev/null || true
 
-# Enable the quiet kernel logging function
-# Avoid congestion in the serial terminal caused by excessive dmesg logs
-systemctl enable quiet-kernel-log.service || true
+# set iptables-legacy For Docker
+echo -e "\033[36m set iptables-legacy...... \033[0m"
+update-alternatives --set iptables /usr/sbin/iptables-legacy
+update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
 
 # Show any remaining broken packages
 echo "Checking for any remaining broken packages..."
