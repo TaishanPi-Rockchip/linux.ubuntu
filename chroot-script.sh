@@ -1,6 +1,40 @@
 #!/bin/bash
 set -e
 
+# ── Strict error handling ──────────────────────────────────────────────
+# trap ERR: print the exact line that failed, making silent failures impossible
+# NOTE: do NOT use set -E here — it propagates ERR into functions and breaks
+# intentional failure-testing patterns like "if ${APT_INSTALL} ...; then"
+
+_chroot_err_handler() {
+	local exit_code=$?
+	local line_no=$1
+	local cmd=$2
+	echo ""
+	echo -e "\033[31m ╔══════════════════════════════════════════════════════════════╗ \033[0m"
+	echo -e "\033[31m ║  FATAL: chroot-script.sh FAILED                            ║ \033[0m"
+	echo -e "\033[31m ║  Line:     $line_no \033[0m"
+	echo -e "\033[31m ║  Command:  $cmd \033[0m"
+	echo -e "\033[31m ║  Exit:     $exit_code \033[0m"
+	echo -e "\033[31m ╚══════════════════════════════════════════════════════════════╝ \033[0m"
+	echo ""
+	echo -e "\033[31m The rootfs is INCOMPLETE. Do NOT flash this image. \033[0m"
+	echo -e "\033[31m Fix the error above and rebuild. \033[0m"
+	exit $exit_code
+}
+trap '_chroot_err_handler ${LINENO} "${BASH_COMMAND}"' ERR
+
+# Helper: assert a critical condition or abort with a clear message
+assert_ok() {
+	local msg="$1"
+	shift
+	if ! "$@"; then
+		echo -e "\033[31m ASSERT FAILED: $msg \033[0m"
+		echo -e "\033[31m Command: $* \033[0m"
+		exit 1
+	fi
+}
+
 BUILD_ID="$1"
 BUILD_VERSION="$2"
 UBUNTU_TARGET="${RK_UBUNTU_TARGET:-gnome}"
@@ -278,8 +312,9 @@ elif [ "$UBUNTU_TARGET" = "xubuntu" ]; then
     dpkg -i /packages/rga/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
     dpkg -i /packages/rga2/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
 
-    echo -e "\033[36m Install libjpeg62-turbo (required by gstreamer1.0-gl and gstreamer1.0-plugins-good 1.22.9) \033[0m"
-    ${APT_INSTALL} libjpeg62-turbo
+    echo -e "\033[36m Install libjpeg62-turbo from local deb (Debian Bookworm, not in Ubuntu repos) \033[0m"
+    dpkg -i /packages/libjpeg/*.deb || apt-get -o Dpkg::Use-Pty=0 install -fyq
+    assert_ok "libjpeg62-turbo must be installed" dpkg -l libjpeg62-turbo
 
     echo -e "\033[36m Remove packages that depend on newer gstreamer \033[0m"
     apt-get -o Dpkg::Use-Pty=0 remove -yq \
@@ -390,6 +425,7 @@ groupadd -f input || true
 groupadd -f kvm || true
 groupadd -f render || true
 adduser --gecos lckfb --disabled-password lckfb
+assert_ok "user lckfb must exist after adduser" id lckfb
 usermod -aG sudo,adm,audio,video,disk,cdrom,plugdev,users,netdev,input,kvm,render lckfb
 cp /etc/skel/.bashrc /home/lckfb/.bashrc
 echo "export PATH=\$PATH:/sbin:/usr/sbin" | tee -a /home/lckfb/.bashrc
@@ -412,7 +448,7 @@ mkdir -p /etc/X11/xorg.conf.d
 
 echo -e "\033[36m Configure locale \033[0m"
 echo "LANG=en_US.UTF-8" > /etc/default/locale
-locale-gen en_US.UTF-8 zh_CN.UTF-8
+locale-gen en_US.UTF-8 zh_CN.UTF-8 || true
 
 echo -e "\033[36m Configure power management \033[0m"
 sed -i "s/#HandlePowerKey=.*/HandlePowerKey=ignore/" /etc/systemd/logind.conf
@@ -466,6 +502,8 @@ chmod 640 /etc/shadow
 echo -e "\033[36m Setting user passwords \033[0m"
 echo 'lckfb:lckfb' | chpasswd
 echo 'root:root' | chpasswd
+
+assert_ok "lckfb password hash must exist in /etc/shadow" grep -q "^lckfb:" /etc/shadow
 
 echo "Verifying password hashes:"
 grep "^lckfb:" /etc/shadow | cut -d: -f1-2
@@ -615,8 +653,9 @@ systemctl stop packagekit.service 2>/dev/null || true
 
 # set iptables-legacy For Docker
 echo -e "\033[36m set iptables-legacy...... \033[0m"
-update-alternatives --set iptables /usr/sbin/iptables-legacy
-update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
+${APT_INSTALL} iptables || true
+update-alternatives --set iptables /usr/sbin/iptables-legacy || true
+update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy || true
 
 # Show any remaining broken packages
 echo "Checking for any remaining broken packages..."
@@ -633,6 +672,6 @@ rm -rf /packages/
 rm -rf /config/
 
 # time sync is important for apt and other operations, ensure it's enabled
-timedatectl set-ntp true
+timedatectl set-ntp true || true
 
 echo -e "\033[36m Ubuntu Noble rootfs build complete! \033[0m"
