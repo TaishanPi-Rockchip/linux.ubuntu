@@ -330,14 +330,7 @@ elif [ "$UBUNTU_TARGET" = "xubuntu" ]; then
         echo -e "\033[31m Failed to install gst-plugins-base \033[0m"
         apt-get -o Dpkg::Use-Pty=0 install -fyq
     }
-    dpkg -i --force-downgrade /packages/gst-plugins-good1.0/*.deb || {
-        echo -e "\033[31m Failed to install gst-plugins-good \033[0m"
-        apt-get -o Dpkg::Use-Pty=0 install -fyq
-    }
-    dpkg -i --force-downgrade /packages/gst-plugins-bad1.0/*.deb || {
-        echo -e "\033[31m Failed to install gst-plugins-bad \033[0m"
-        apt-get -o Dpkg::Use-Pty=0 install -fyq
-    }
+
     dpkg -i --force-downgrade /packages/gst-plugins-ugly1.0/*.deb || {
         echo -e "\033[31m Failed to install gst-plugins-ugly \033[0m"
         apt-get -o Dpkg::Use-Pty=0 install -fyq
