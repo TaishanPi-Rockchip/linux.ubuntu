@@ -20,3 +20,6 @@ vlc
 libdrm2
 libdrm-dev
 libdrm-common
+
+# NetWork
+iputils-ping
