@@ -54,9 +54,16 @@ if [ -d /home ]; then
 	done
 fi
 
+echo "nameserver 114.114.114.114" > /etc/resolv.conf
+echo "nameserver 223.5.5.5" >> /etc/resolv.conf
 echo "nameserver 8.8.8.8" >> /etc/resolv.conf
-echo "nameserver 127.0.0.53" >> /etc/resolv.conf
-echo "nameserver 114.114.114.114" >> /etc/resolv.conf
+
+mkdir -p /etc/systemd/resolved.conf.d
+cat > /etc/systemd/resolved.conf.d/dns.conf << 'EOF'
+[Resolve]
+DNS=114.114.114.114 223.5.5.5
+FallbackDNS=8.8.8.8 8.8.4.4
+EOF
 
 rm -f /var/lib/dpkg/statoverride
 export DEBIAN_FRONTEND=noninteractive
