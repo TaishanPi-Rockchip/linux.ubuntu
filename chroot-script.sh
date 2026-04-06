@@ -344,8 +344,11 @@ elif [ "$UBUNTU_TARGET" = "xubuntu" ]; then
     }
 
     apt-mark hold gstreamer1.0-rockchip1 gstreamer1.0-plugins-bad \
-        gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-        gstreamer1.0-plugins-ugly || true
+        gstreamer1.0-plugins-base gstreamer1.0-plugins-base-apps \
+        gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly \
+        gstreamer1.0-alsa gstreamer1.0-gl gstreamer1.0-x \
+        libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 \
+        gir1.2-gst-plugins-base-1.0 || true
 
     echo -e "\033[32m Gstreamer downgraded to 1.22.9 for Xubuntu \033[0m"
 fi
@@ -456,8 +459,31 @@ sed -i "s/#HandlePowerKey=.*/HandlePowerKey=ignore/" /etc/systemd/logind.conf
 echo -e "\033[36m Enable chrony for time synchronization \033[0m"
 systemctl enable chrony || true
 
-DRIVER_PKGS="librockchip-mpp1 librga2 libv4l-rkmpp gstreamer1.0-rockchip1 libmali-bifrost-g52-g24p0-x11-wayland-gbm"
-echo "$DRIVER_PKGS" | tr ' ' '\n' | xargs apt-mark hold 2>/dev/null || true
+echo -e "\033[36m Hold all locally installed Rockchip/custom packages to prevent apt upgrade breakage \033[0m"
+HOLD_PKGS="
+librockchip-mpp1
+librockchip-vpu0
+rockchip-mpp-demos
+librga2
+libv4l-rkmpp
+gstreamer1.0-rockchip1
+libmali-bifrost-g52-g24p0-x11-wayland-gbm
+libdrm2
+libdrm-common
+libdrm-cursor
+camera-engine-rkaiq
+camera-engine-rkisp
+rktoolkit
+rkwifibt-broadcom-firmware
+rkwifibt-realtek-firmware
+rkwifibt-dev-tools
+firefox
+"
+for pkg in $HOLD_PKGS; do
+	if dpkg -l "$pkg" 2>/dev/null | grep -q "^ii"; then
+		apt-mark hold "$pkg" 2>/dev/null || true
+	fi
+done
 
 if [ -d "/config/hooks" ]; then
 	echo -e "\033[36m Executing hooks from config/hooks \033[0m"
