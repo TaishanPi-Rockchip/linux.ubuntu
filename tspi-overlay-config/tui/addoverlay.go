@@ -47,7 +47,7 @@ func (m AddOverlayModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		if msg.String() == "esc" {
+		if msg.String() == "q" {
 			if m.step == 0 || m.done {
 				return m, func() tea.Msg { return NavigateMsg{Page: PageMainMenu} }
 			}
@@ -163,7 +163,7 @@ func (m AddOverlayModel) View() string {
 		return renderPage(
 			i18n.T("menu.add_new"),
 			"  "+InactiveStyle.Render(i18n.T("add.no_unregistered")),
-			"Esc "+i18n.T("menu.exit"),
+			"q "+i18n.T("menu.exit"),
 		)
 	}
 
@@ -205,7 +205,7 @@ func (m AddOverlayModel) View() string {
 		return renderPage(
 			i18n.T("menu.add_new"),
 			strings.Join(lines, "\n"),
-			"Enter Next  Esc Back",
+			"Enter Next  q Back",
 		)
 
 	case 2:
@@ -229,7 +229,7 @@ func (m AddOverlayModel) View() string {
 		if m.err != nil {
 			return renderPage("Error",
 				"  "+WarningStyle.Render(fmt.Sprintf("%v", m.err)),
-				"Enter/Esc "+i18n.T("menu.exit"))
+				"Enter/q "+i18n.T("menu.exit"))
 		}
 		return renderPage(
 			i18n.T("add.done"),

@@ -38,7 +38,7 @@ func (m LangSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, func() tea.Msg {
 				return NavigateMsg{Page: PageMainMenu}
 			}
-		case "esc":
+		case "q":
 			return m, tea.Quit
 		}
 	}
@@ -54,6 +54,6 @@ func (m LangSelectModel) View() string {
 	return renderPage(
 		"Select Language / 选择语言",
 		content,
-		"↑↓ Move  Enter Select  Esc Quit",
+		"↑↓ Move  Enter Select  q Quit",
 	)
 }

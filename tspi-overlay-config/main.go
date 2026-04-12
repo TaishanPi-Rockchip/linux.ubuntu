@@ -10,6 +10,12 @@ import (
 )
 
 func main() {
+	// fix TERM for ADB shell / serial console
+	term := os.Getenv("TERM")
+	if term == "" || term == "dumb" {
+		os.Setenv("TERM", "xterm")
+	}
+
 	// check root privileges
 	if os.Getuid() != 0 {
 		i18n.SetLang(i18n.DetectLang())

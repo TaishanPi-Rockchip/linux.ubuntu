@@ -72,7 +72,7 @@ func (m ConfirmModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				)
 			}
 			return m, tea.Quit
-		case "esc":
+		case "q":
 			if !m.applied {
 				return m, func() tea.Msg { return NavigateMsg{Page: PageMainMenu} }
 			}

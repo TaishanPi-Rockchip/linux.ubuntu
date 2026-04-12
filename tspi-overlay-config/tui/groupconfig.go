@@ -68,7 +68,7 @@ func (m GroupConfigModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, func() tea.Msg {
 				return NavigateMsg{Page: PageConfirm, Changes: changes}
 			}
-		case "esc":
+		case "q":
 			return m, func() tea.Msg { return NavigateMsg{Page: PageMainMenu} }
 		}
 	}

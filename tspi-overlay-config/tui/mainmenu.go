@@ -122,7 +122,7 @@ func (m MainMenuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				action := m.items[m.cursor].action
 				return m, func() tea.Msg { return action() }
 			}
-		case "esc":
+		case "q":
 			return m, tea.Quit
 		}
 	}

@@ -24,7 +24,7 @@ func (m StatusViewModel) Init() tea.Cmd { return nil }
 func (m StatusViewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if msg, ok := msg.(tea.KeyMsg); ok {
 		switch msg.String() {
-		case "esc", "enter":
+		case "q", "enter":
 			return m, func() tea.Msg { return NavigateMsg{Page: PageMainMenu} }
 		}
 	}
@@ -57,6 +57,6 @@ func (m StatusViewModel) View() string {
 	return renderPage(
 		i18n.T("status.active"),
 		strings.Join(lines, "\n"),
-		"Enter/Esc "+i18n.T("menu.exit"),
+		"Enter/q "+i18n.T("menu.exit"),
 	)
 }

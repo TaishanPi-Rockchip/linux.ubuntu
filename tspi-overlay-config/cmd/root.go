@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"tspi-overlay-config/engine"
 	"tspi-overlay-config/i18n"
@@ -22,7 +23,6 @@ var rootCmd = &cobra.Command{
 	Short:   "TaishanPi-3 Device Tree Overlay Configuration Tool",
 	Version: "2.0.0",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		// set language from --lang flag (CLI mode)
 		if langFlag != "" {
 			switch langFlag {
 			case "en":
@@ -32,7 +32,6 @@ var rootCmd = &cobra.Command{
 			}
 		}
 
-		// load config from overlays.ini
 		var err error
 		cfg, err = engine.Load(engine.DefaultOverlayDir)
 		if err != nil {
@@ -41,11 +40,26 @@ var rootCmd = &cobra.Command{
 		return nil
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// if --lang is set, skip language selection page
 		skipLangSelect := langFlag != ""
 		app := tui.NewApp(cfg, skipLangSelect)
-		p := tea.NewProgram(app, tea.WithAltScreen())
-		_, err := p.Run()
+
+		// set raw mode manually BEFORE creating the program,
+		// so that EscReader gets raw input even though bubbletea
+		// sees a non-tty io.Reader and won't set raw mode itself.
+		fd := int(os.Stdin.Fd())
+		restore, err := tui.SetRawMode(fd)
+		if err == nil {
+			defer restore()
+		}
+
+		// wrap stdin with select()-based escape sequence coalescing
+		escInput := tui.NewEscReader(os.Stdin, 100*time.Millisecond)
+
+		p := tea.NewProgram(app,
+			tea.WithAltScreen(),
+			tea.WithInput(escInput),
+		)
+		_, err = p.Run()
 		return err
 	},
 }
@@ -54,14 +68,12 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&langFlag, "lang", "", "language (zh/en), skips language selection in TUI")
 }
 
-// Execute runs the root command
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}
 }
 
-// GetConfig returns the loaded config
 func GetConfig() *engine.Config {
 	return cfg
 }
