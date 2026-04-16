@@ -69,14 +69,6 @@ sudo mkdir -p "$TARGET_ROOTFS_DIR/system/etc/firmware"
 sudo mkdir -p "$TARGET_ROOTFS_DIR/lib/firmware/brcm"
 sudo mkdir -p "$TARGET_ROOTFS_DIR/vendor/etc"
 
-# Build tspi-overlay-config tool
-if [ -d "tspi-overlay-config" ]; then
-	echo -e "\033[36m Building tspi-overlay-config... \033[0m"
-	(cd tspi-overlay-config && ./scripts/build.sh) || {
-		echo -e "\033[33m Warning: tspi-overlay-config build failed, skipping \033[0m"
-	}
-fi
-
 echo -e "\033[36m Change root.....................\033[0m"
 
 ./ch-mount.sh -u $TARGET_ROOTFS_DIR || true
